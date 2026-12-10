@@ -21,6 +21,10 @@ override_dh_install:
 	install -D -m 755 scripts/set_zero.py debian/roboparty-start$(INSTALL_PREFIX)/share/roboparty-start/scripts/set_zero.py
 	install -D -m 644 scripts/imu_py_example.py debian/roboparty-start$(INSTALL_PREFIX)/share/roboparty-start/scripts/imu_py_example.py
 	install -D -m 644 scripts/motors_py_example.py debian/roboparty-start$(INSTALL_PREFIX)/share/roboparty-start/scripts/motors_py_example.py
+	for cfg in set_zero_rp1.yaml set_zero_rp1_24dof.yaml set_zero_rpo.yaml; do \
+		install -D -m 644 scripts/config/$$cfg \
+			debian/roboparty-start$(INSTALL_PREFIX)/share/roboparty-start/scripts/config/$$cfg; \
+	done
 
 override_dh_fixperms:
 	dh_fixperms
