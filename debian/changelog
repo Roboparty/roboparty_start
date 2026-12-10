@@ -1,3 +1,12 @@
+roboparty-start (1.4.1-1) stable; urgency=medium
+
+  * Ship robopi-wifi-ap.service: start a 5 GHz WPA2 AP with hostapd and
+    dnsmasq. hostapd owns wlan0 while the AP runs and NetworkManager marks
+    it unmanaged. SSID defaults to the device-tree model and the password
+    to roboos123; both are configurable in /etc/default/robopi-wifi-ap.
+
+ -- wentywenty <2321901849@qq.com>  Thu, 10 Dec 2026 00:00:00 +0800
+
 roboparty-start (1.4.0-1) stable; urgency=medium
 
   * Start nav2_localization_adapter in an optional navigation_session when
