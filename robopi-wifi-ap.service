@@ -1,0 +1,14 @@
+[Unit]
+Description=RoboPi WiFi AP (hostapd 5 GHz)
+After=NetworkManager.service robopi-usb-wifi.service robopi-wifi-autoselect.service network.target
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/roboparty/bin/robopi-wifi-ap start
+ExecStop=/opt/roboparty/bin/robopi-wifi-ap stop
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

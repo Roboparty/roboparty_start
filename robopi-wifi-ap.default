@@ -1,0 +1,16 @@
+# RoboPi WiFi AP defaults. Edit and run:
+#   systemctl restart robopi-wifi-ap
+#
+# hostapd owns wlan0 while the AP runs; NetworkManager marks wlan0 unmanaged.
+# dnsmasq serves DHCP on the AP interface.
+
+WIFI_AP_IFACE=wlan0
+# auto: use /proc/device-tree/model (spaces become '-')
+WIFI_AP_SSID=auto
+# WPA2-PSK requires 8-63 characters.
+WIFI_AP_PASSWORD=roboos123
+WIFI_AP_ADDR=192.168.50.1/24
+# 5 GHz channel 36, WPA2-PSK, AES-CCMP.
+WIFI_AP_HW_MODE=a
+WIFI_AP_CHANNEL=36
+WIFI_AP_COUNTRY=CN

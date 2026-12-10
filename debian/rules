@@ -14,6 +14,9 @@ override_dh_install:
 		mkdir -p debian/roboparty-start$(INSTALL_PREFIX)/bin; \
 		cp linux-router/lnxrouter debian/roboparty-start$(INSTALL_PREFIX)/bin/; \
 	fi
+	install -D -m 755 robopi-wifi-ap.sh debian/roboparty-start$(INSTALL_PREFIX)/bin/robopi-wifi-ap
+	install -D -m 644 robopi-wifi-ap.service debian/roboparty-start/lib/systemd/system/robopi-wifi-ap.service
+	install -D -m 644 robopi-wifi-ap.default debian/roboparty-start/etc/default/robopi-wifi-ap
 
 override_dh_fixperms:
 	dh_fixperms

@@ -1,2 +1,9 @@
 #!/bin/bash
 set -e
+
+case "${1:-}" in
+	remove|purge)
+		systemctl disable robopi-wifi-ap.service 2>/dev/null || true
+		systemctl daemon-reload 2>/dev/null || true
+		;;
+esac
