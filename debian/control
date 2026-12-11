@@ -8,7 +8,7 @@ Standards-Version: 4.6.0
 Package: roboparty-start
 Architecture: all
 Depends: roboparty-base (>= 1.0.0), screen, python3,
-         hostapd, dnsmasq-base, network-manager, iw, rfkill, iproute2,
+         hostapd, dnsmasq-base, network-manager, iw, rfkill, iproute2, iptables,
          ${misc:Depends}
 Recommends: roboparty-navigation, roboparty-inference, roboparty-camera,
             ros-jazzy-joy | ros-humble-joy,

@@ -2,4 +2,6 @@
 set -e
 
 systemctl daemon-reload 2>/dev/null || true
-systemctl enable robopi-wifi-ap.service 2>/dev/null || true
+# The AP service is opt-in. Keep it disabled at boot; enable manually with
+#   systemctl enable --now robopi-wifi-ap
+systemctl disable robopi-wifi-ap.service 2>/dev/null || true
