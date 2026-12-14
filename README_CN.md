@@ -4,7 +4,7 @@
 
 ## 包含组件
 
-- **`start_robot.sh`**: 系统一键启动脚本，负责在后台利用 `screen` 守护运行所有的核心节点（如手柄控制进程、AI 推理进程等）。支持 `--robot` / `--policy` 参数，并自动探测 Humble / Jazzy。
+- **`start_robot.sh`**: 系统一键启动脚本，负责在后台利用 `screen` 运行 AI 推理等核心节点。支持 `--robot` / `--policy` 参数，并自动探测 Humble / Jazzy。不设 `JOY_SOURCE` 时跟着 `rp-joy-bridge` 走：装了桥就由桥独占 `/joy`（手柄由桥读 evdev），没装则照旧起 `joy_node`；`JOY_SOURCE=app` / `physical` 为强制指定，`physical` 要求桥已停。
 - **`start_camera.sh`**: 相机一键启动脚本，在 `realsense_session` / `camera_session` 中启动 RealSense 与 `depth_node`。
 - **`ros_environment.sh`**: `start_robot.sh` / `start_camera.sh` 使用的 ROS 2 环境自动探测脚本。
 - **`rt_fastdds_profile.xml`**: 针对 Fast DDS 定制的专门应对实时要求（Real-time QoS）的配置文件。

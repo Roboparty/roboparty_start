@@ -18,5 +18,7 @@ Replaces: roboparty-go
 Conflicts: roboparty-go
 Description: RoboParty start scripts
  Robot startup scripts and Fast DDS real-time QoS profile.
- Provides start_robot.sh and start_camera.sh for launching inference,
- joystick and depth camera nodes in screen sessions.
+ Provides start_robot.sh and start_camera.sh for launching inference and
+ depth camera nodes in screen sessions. JOY_SOURCE unset follows
+ rp-joy-bridge: the bridge owns /joy when installed, joy_node otherwise;
+ JOY_SOURCE=app|physical forces one source.

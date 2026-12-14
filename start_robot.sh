@@ -32,6 +32,9 @@ show_usage() {
     echo "默认: robot 从 /etc/roboparty/product.json 读取，policy=default；ROS 自动检测，仅支持 Humble、Jazzy"
     echo "示例: $0 --robot rpo --policy amp"
     echo "示例: $0 rpo beyondmimic"
+    echo
+    echo "环境变量 JOY_SOURCE=app|physical：不设时跟着 rp-joy-bridge 走——"
+    echo "桥在就把 /joy 交给桥（不起 joy_node），否则起 joy_node。"
 }
 
 validate_name() {
@@ -162,18 +165,25 @@ start_component() {
     fi
     sleep $sleep_time
 
-    if ! ros2 node list | grep -q "$node_name"; then
-        print_error "$session_name 启动失败！未检测到 $node_name 节点。"
-        if [ "$required" != "1" ]; then
-            return 1
+    # 节点发现是异步的：这块板子 DDS 发现本身要 2-3 秒，负载高时更久，
+    # 固定等几秒会误判成启动失败。按截止时间等 30 秒（每次探测也要几秒，
+    # 用次数计会远超标称值），并加 --no-daemon 避免 daemon 缓存。
+    local deadline=$((SECONDS + 30))
+    until ros2 node list --no-daemon 2>/dev/null | grep -q "$node_name"; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            print_error "$session_name 启动失败！未检测到 $node_name 节点。"
+            if [ "$required" != "1" ]; then
+                return 1
+            fi
+            if [ "$FOREGROUND" = "1" ]; then
+                for pid in "${PIDS[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+            else
+                cleanup_sessions
+            fi
+            exit 1
         fi
-        if [ "$FOREGROUND" = "1" ]; then
-            for pid in "${PIDS[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
-        else
-            cleanup_sessions
-        fi
-        exit 1
-    fi
+        sleep 1
+    done
 }
 
 # 函数：清理所有会话
@@ -348,6 +358,15 @@ if ! command -v screen &> /dev/null; then
     exit 1
 fi
 
+# /joy 只能有一个发布者：不设 JOY_SOURCE 时跟着 rp-joy-bridge 走。
+case "${JOY_SOURCE:-}" in
+    "" | app | physical) ;;
+    *)
+        print_error "JOY_SOURCE 只能是 app 或 physical: $JOY_SOURCE"
+        exit 1
+        ;;
+esac
+
 if [ "$DEBIAN_MODE" -eq 0 ]; then
     # 源码工作区：编译并加载 install/setup.bash
     if ! command -v colcon &> /dev/null; then
@@ -368,9 +387,66 @@ else
     SETUP_CMD="source $BASE_DIR/setup.bash"
 fi
 
+
+# /joy 只能有一个发布者：装了 rp-joy-bridge 就交给桥（不起 joy_node），否则照旧起 joy_node。
+# 用 is-enabled 而不是 is-active：开机瞬间桥可能是 activating，按 active 判断会再起一个
+# joy_node，等桥起来就是两个发布者。
+bridge_managed() {
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl is-enabled --quiet rp-joy-bridge 2>/dev/null && return 0
+        systemctl is-active --quiet rp-joy-bridge 2>/dev/null && return 0
+    fi
+    pgrep -f 'python3 -m rp_server\.joy_bridge' >/dev/null 2>&1
+}
+
+bridge_running() {
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl is-active --quiet rp-joy-bridge 2>/dev/null && return 0
+    fi
+    pgrep -f 'python3 -m rp_server\.joy_bridge' >/dev/null 2>&1
+}
+
+if [ -z "${JOY_SOURCE:-}" ]; then
+    if bridge_managed; then
+        JOY_SOURCE=app
+        print_info "rp-joy-bridge 已安装：/joy 交给桥，本次不起 joy_node"
+    else
+        JOY_SOURCE=physical
+        print_info "没有 rp-joy-bridge：照旧启动 joy_node"
+    fi
+fi
+export JOY_SOURCE
+
+if [ "$JOY_SOURCE" = "app" ]; then
+    if ! bridge_running; then
+        print_error "/joy 无人发布：rp-joy-bridge 没有运行。先 systemctl start rp-joy-bridge；"
+        print_error "若桥已损坏，改用 JOY_SOURCE=physical（需先 systemctl stop rp-joy-bridge）"
+        exit 1
+    fi
+else
+    if bridge_running; then
+        print_error "rp-joy-bridge 正在发布 /joy，再起 joy_node 会有两个发布者；"
+        print_error "用 JOY_SOURCE=app 走桥，或先 systemctl stop rp-joy-bridge"
+        exit 1
+    fi
+fi
+
 # 停止可能正在运行的screen会话
 print_info "停止现有相关screen会话..."
 cleanup_sessions
+
+if [ "$JOY_SOURCE" = "app" ]; then
+    # 上一次 physical 模式留下的 joy_node 就在 joy_session 里，cleanup_sessions 收掉
+    # 它需要一点时间；不先等退净，正常的 physical -> app 迁移会被自己卡死。
+    for _ in 1 2 3 4; do
+        pgrep -x joy_node >/dev/null 2>&1 || break
+        sleep 0.5
+    done
+    if pgrep -x joy_node >/dev/null 2>&1; then
+        print_error "检测到手工启动的 joy_node 正在运行，它会和 rp-joy-bridge 抢 /joy；请先停掉它"
+        exit 1
+    fi
+fi
 if [ -e /run/roboparty-realtime.lock ]; then
     if ! (flock -x -w 25 9) 9< /run/roboparty-realtime.lock; then
         print_error "上一推理实例仍未退出或未完成恢复，请检查 screen -r inference_session"
@@ -379,14 +455,20 @@ if [ -e /run/roboparty-realtime.lock ]; then
 fi
 
 start_component "inference_session" "ros2 launch roboparty_inference inference.launch.py robot:=$ROBOT policy:=$POLICY" "inference_node" 5 || exit 1
-start_component "joy_session" "ros2 run joy joy_node" "joy_node" 2 || exit 1
+if [ "$JOY_SOURCE" = "physical" ]; then
+    start_component "joy_session" "ros2 run joy joy_node" "joy_node" 2 || exit 1
+fi
 start_navigation
 
 # 验证节点的 DDS 配置
 verify_dds_effectiveness
 
 if [ "$FOREGROUND" = "1" ]; then
-    print_success "前台模式：inference/joy/navigation 已启动，等待退出"
+    if [ "$JOY_SOURCE" = "physical" ]; then
+        print_success "前台模式：inference/joy/navigation 已启动，等待退出"
+    else
+        print_success "前台模式：inference/navigation 已启动（/joy 由 rp-joy-bridge 提供），等待退出"
+    fi
     status=0
     wait -n || status=$?
     for pid in "${PIDS[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
@@ -399,13 +481,19 @@ print_success "----------------------------------------"
 print_success "所有组件已在后台成功启动！"
 print_success "使用以下命令查看各组件输出："
 print_success "推理模块: screen -r inference_session"
-print_success "手柄控制: screen -r joy_session"
+if [ "$JOY_SOURCE" = "physical" ]; then
+    print_success "手柄控制: screen -r joy_session"
+else
+    print_info "手柄/掌机输入由 rp-joy-bridge 提供（systemctl status rp-joy-bridge）"
+fi
 print_info "导航模块(如已安装): screen -r navigation_session"
 print_success "----------------------------------------"
 print_info "若要退出某个screen会话，按Ctrl+A然后按D"
 print_info "使用以下命令停止所有组件："
 print_info "screen -S inference_session -X quit"
-print_info "screen -S joy_session -X quit"
+if [ "$JOY_SOURCE" = "physical" ]; then
+    print_info "screen -S joy_session -X quit"
+fi
 print_info "screen -S navigation_session -X quit"
 print_success "----------------------------------------"
 print_info "手柄控制说明:"
