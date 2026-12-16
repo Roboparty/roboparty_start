@@ -18,7 +18,10 @@ WIFI_AP_SSID=auto
 WIFI_AP_PASSWORD=roboos123
 WIFI_AP_ADDR=192.168.60.1/24
 
-# auto: follow the uplink station channel (same-channel concurrency).
+# auto: follow the associated uplink station channel when that channel is
+# enabled; otherwise fall back to 2.4 GHz channel 6. Fixed values are validated
+# against the phy channel table (disabled/radar channels are rejected).
 WIFI_AP_CHANNEL=auto
+# auto: derive from the channel frequency (2.4 GHz -> g, 5 GHz -> a).
 WIFI_AP_HW_MODE=auto
 WIFI_AP_COUNTRY=CN

@@ -42,15 +42,104 @@ resolve_ssid() {
 	fi
 }
 
-resolve_channel() {
-	# Same-channel concurrency: follow the uplink station channel.
-	if [ -z "${CHANNEL}" ] || [ "${CHANNEL}" = "auto" ]; then
-		CHANNEL=$(iw dev "${UPLINK}" info 2>/dev/null |
-			sed -n 's/.*channel \([0-9][0-9]*\).*/\1/p' | head -n 1)
-		[ -n "${CHANNEL}" ] || CHANNEL=1
+phy_info() {
+	local iface=$1 phy
+	phy=$(iw dev "${iface}" info 2>/dev/null |
+		sed -n 's/^[[:space:]]*wiphy \([0-9][0-9]*\).*/phy\1/p' | head -n 1 || true)
+	if [ -n "${phy}" ]; then
+		iw phy "${phy}" info 2>/dev/null && return 0
 	fi
+	iw list 2>/dev/null || true
+}
+
+channel_line() {
+	local iface=$1 channel=$2 info
+	info=$(phy_info "${iface}")
+	printf '%s\n' "${info}" |
+		grep -E "^[[:space:]]*\* [0-9]+ MHz \[${channel}\]" | head -n 1 || true
+}
+
+channel_usable() {
+	local line=$1
+	[ -n "${line}" ] || return 1
+	if printf '%s\n' "${line}" | grep -Eq '\(disabled\)|\(no IR\)|\(radar detection\)'; then
+		return 1
+	fi
+	return 0
+}
+
+hw_mode_from_line() {
+	local line=$1 freq
+	freq=$(printf '%s\n' "${line}" |
+		sed -n 's/.*\* \([0-9][0-9]*\) MHz \[.*/\1/p' | head -n 1 || true)
+	[ -n "${freq}" ] || return 1
+	if [ "${freq}" -ge 5000 ]; then echo a; else echo g; fi
+}
+
+hw_mode_from_channel() {
+	local channel=$1
+	if [ "${channel}" -ge 1 ] && [ "${channel}" -le 14 ]; then
+		echo g
+	elif [ "${channel}" -ge 36 ] && [ "${channel}" -le 177 ]; then
+		echo a
+	else
+		return 1
+	fi
+}
+
+resolve_channel() {
+	local source_iface line="" uplink_channel
+	source_iface=${UPLINK}
+	iw dev "${UPLINK}" info >/dev/null 2>&1 || source_iface=${IFACE}
+
+	if [ -z "${CHANNEL}" ] || [ "${CHANNEL}" = "auto" ]; then
+		# Same-channel concurrency: follow the uplink station channel only
+		# while it is associated and the channel is enabled for this phy/regdb.
+		# An unassociated interface still reports a stale channel (34 on
+		# RoboPi2), which hostapd rejects as disabled and mislabels as 2.4 GHz.
+		uplink_channel=""
+		if iw dev "${UPLINK}" link 2>/dev/null | grep -q 'Connected to'; then
+			uplink_channel=$(iw dev "${UPLINK}" info 2>/dev/null |
+				sed -n 's/.*channel \([0-9][0-9]*\).*/\1/p' | head -n 1 || true)
+		fi
+		if [ -n "${uplink_channel}" ]; then
+			line=$(channel_line "${UPLINK}" "${uplink_channel}")
+			if channel_usable "${line}"; then
+				CHANNEL=${uplink_channel}
+			else
+				echo "robopi-wifi-ap: uplink ${UPLINK} channel ${uplink_channel} is disabled/unusable; falling back to 6" >&2
+				CHANNEL=6
+				line=""
+			fi
+		else
+			echo "robopi-wifi-ap: uplink ${UPLINK} is not connected; using fallback channel 6" >&2
+			CHANNEL=6
+			line=""
+		fi
+		if [ -z "${line}" ]; then
+			line=$(channel_line "${source_iface}" "${CHANNEL}")
+			if [ -n "${line}" ] && ! channel_usable "${line}"; then
+				echo "robopi-wifi-ap: fallback channel ${CHANNEL} is unavailable: ${line}" >&2
+				exit 1
+			fi
+		fi
+	else
+		[[ "${CHANNEL}" =~ ^[0-9]+$ ]] ||
+			{ echo "robopi-wifi-ap: invalid WIFI_AP_CHANNEL=${CHANNEL}" >&2; exit 1; }
+		line=$(channel_line "${source_iface}" "${CHANNEL}")
+		if [ -n "${line}" ] && ! channel_usable "${line}"; then
+			echo "robopi-wifi-ap: channel ${CHANNEL} is disabled/unusable: ${line}" >&2
+			exit 1
+		fi
+	fi
+
 	if [ -z "${HW_MODE}" ] || [ "${HW_MODE}" = "auto" ]; then
-		if [ "${CHANNEL}" -ge 36 ]; then HW_MODE=a; else HW_MODE=g; fi
+		HW_MODE=""
+		[ -n "${line}" ] && HW_MODE=$(hw_mode_from_line "${line}" || true)
+		if [ -z "${HW_MODE}" ]; then
+			HW_MODE=$(hw_mode_from_channel "${CHANNEL}") ||
+				{ echo "robopi-wifi-ap: cannot derive hw_mode for channel ${CHANNEL}" >&2; exit 1; }
+		fi
 	fi
 }
 
@@ -78,6 +167,10 @@ nat_down() {
 start() {
 	mkdir -p "${RUNDIR}"
 	resolve_ssid
+	# Apply the configured regulatory domain before reading the phy channel
+	# table: disabled flags (e.g. channel 34 under CN) depend on it.
+	rfkill unblock wifi 2>/dev/null || true
+	iw reg set "${COUNTRY}" 2>/dev/null || true
 	resolve_channel
 
 	if [ ${#PASSWORD} -lt 8 ] || [ ${#PASSWORD} -gt 63 ]; then
@@ -91,9 +184,6 @@ start() {
 	if command -v nmcli >/dev/null 2>&1; then
 		nmcli device set "${IFACE}" managed no 2>/dev/null || true
 	fi
-	rfkill unblock wifi 2>/dev/null || true
-	iw reg set "${COUNTRY}" 2>/dev/null || true
-
 	# A static AP interface starts in managed mode. hostapd needs AP mode.
 	if ! iw dev "${IFACE}" info 2>/dev/null | grep -q "type AP"; then
 		ip link set "${IFACE}" down 2>/dev/null || true
@@ -142,7 +232,7 @@ start() {
 	"${DNSMASQ}" --conf-file="${DNSMASQ_CONF}" --pid-file="${DNSMASQ_PID}"
 	[ -f "${DNSMASQ_PID}" ] || { echo "robopi-wifi-ap: dnsmasq failed to start" >&2; exit 1; }
 	nat_up
-	echo "robopi-wifi-ap: ${SSID} up on ${IFACE} (${ADDR}, ch${CHANNEL}, uplink ${UPLINK}, nat ${NAT})"
+	echo "robopi-wifi-ap: ${SSID} up on ${IFACE} (${ADDR}, ${HW_MODE} ch${CHANNEL}, uplink ${UPLINK}, nat ${NAT})"
 }
 
 stop() {
