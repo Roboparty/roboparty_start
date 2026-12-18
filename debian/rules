@@ -27,6 +27,14 @@ override_dh_install:
 		install -D -m 644 scripts/config/$$cfg \
 			debian/roboparty-start$(INSTALL_PREFIX)/share/roboparty-start/scripts/config/$$cfg; \
 	done
+	# AP configuration library, imported as `roboparty_ap_setting`.
+	# Installed into the prefix dist-packages, which the service units add to
+	# PYTHONPATH via $(INSTALL_PREFIX)/lib/python3/dist-packages.
+	install -d debian/roboparty-start$(INSTALL_PREFIX)/lib/python3/dist-packages
+	cp -r src/roboparty_ap_setting \
+		debian/roboparty-start$(INSTALL_PREFIX)/lib/python3/dist-packages/
+	find debian/roboparty-start$(INSTALL_PREFIX)/lib/python3/dist-packages/roboparty_ap_setting \
+		-name '__pycache__' -prune -exec rm -rf {} +
 
 # The AP service is opt-in: install it, never enable or start it at build time.
 override_dh_installsystemd:
