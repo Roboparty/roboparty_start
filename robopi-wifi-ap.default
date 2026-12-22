@@ -12,10 +12,10 @@ WIFI_AP_UPLINK=wlan0
 # yes: enable ip_forward and MASQUERADE on the uplink.
 WIFI_AP_NAT=yes
 
-# auto: use /proc/device-tree/model (spaces become '-')
+# auto: use roboparty-rp1-<serial number from /proc/device-tree/serial-number>
 WIFI_AP_SSID=auto
-# WPA2-PSK requires 8-63 characters.
-WIFI_AP_PASSWORD=roboos123
+# auto: first 8 characters of SHA-1(SSID). WPA2-PSK requires 8-63 characters.
+WIFI_AP_PASSWORD=auto
 WIFI_AP_ADDR=192.168.60.1/24
 
 # auto: follow the associated uplink station channel when that channel is

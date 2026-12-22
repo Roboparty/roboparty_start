@@ -6,20 +6,32 @@
 
 set -euo pipefail
 
-if [ -r /etc/default/robopi-wifi-ap ]; then
+AP_CONFIG=/etc/roboparty/robopi-wifi-ap
+AP_DEFAULT_CONFIG=/etc/default/robopi-wifi-ap
+
+if [ -r "${AP_CONFIG}" ]; then
 	# shellcheck disable=SC1091
-	. /etc/default/robopi-wifi-ap
+	. "${AP_CONFIG}"
+elif [ -r "${AP_DEFAULT_CONFIG}" ]; then
+	# shellcheck disable=SC1091
+	. "${AP_DEFAULT_CONFIG}"
 fi
 
 IFACE=${WIFI_AP_IFACE:-wlan1}
 UPLINK=${WIFI_AP_UPLINK:-wlan0}
 NAT=${WIFI_AP_NAT:-yes}
 SSID=${WIFI_AP_SSID:-auto}
-PASSWORD=${WIFI_AP_PASSWORD:-roboos123}
+PASSWORD=${WIFI_AP_PASSWORD:-auto}
 ADDR=${WIFI_AP_ADDR:-192.168.60.1/24}
 HW_MODE=${WIFI_AP_HW_MODE:-auto}
 CHANNEL=${WIFI_AP_CHANNEL:-auto}
 COUNTRY=${WIFI_AP_COUNTRY:-CN}
+
+# Seconds to let the driver release the interface after stop and to let it
+# settle after coming up. A restart started before hostapd is gone fails with
+# "hostapd failed to start; check channel/regdb".
+STOP_DELAY=${WIFI_AP_STOP_DELAY:-1}
+START_DELAY=${WIFI_AP_START_DELAY:-1}
 
 RUNDIR=/run/robopi-wifi-ap
 HOSTAPD_CONF="${RUNDIR}/hostapd.conf"
@@ -31,14 +43,27 @@ DNSMASQ=/usr/sbin/dnsmasq
 IPTABLES=/usr/sbin/iptables
 
 resolve_ssid() {
-	# SSID "auto" follows the device-tree model (spaces become '-').
+	# SSID "auto" becomes roboparty-rp1-<device serial number>.
 	if [ -z "${SSID}" ] || [ "${SSID}" = "auto" ]; then
-		local model
-		model=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || true)
-		[ -n "${model}" ] || model="RoboPi"
-		SSID=$(printf '%s' "${model}" | sed -e 's/[[:space:]]\+/-/g' -e 's/[^A-Za-z0-9._-]//g')
-		[ -n "${SSID}" ] || SSID="RoboPi"
+		local serial
+		serial=$(tr -d '\0\r\n' < /proc/device-tree/serial-number 2>/dev/null || true)
+		serial=$(printf '%s' "${serial}" | tr -cd 'A-Za-z0-9._-')
+		[ -n "${serial}" ] || serial="unknown"
+		SSID="roboparty-rp1-${serial}"
 		SSID=${SSID:0:32}
+	fi
+}
+
+resolve_password() {
+	# PASSWORD "auto" becomes the first 8 chars of SHA-1(SSID).
+	if [ -z "${PASSWORD}" ] || [ "${PASSWORD}" = "auto" ]; then
+		local digest
+		digest=$(printf '%s' "${SSID}" | sha1sum 2>/dev/null | cut -c1-8 || true)
+		if [ -z "${digest}" ]; then
+			digest=$(printf '%s' "${SSID}" | openssl dgst -sha1 2>/dev/null |
+				sed 's/.*[[:space:]]//' | cut -c1-8 || true)
+		fi
+		PASSWORD=${digest}
 	fi
 }
 
@@ -167,6 +192,7 @@ nat_down() {
 start() {
 	mkdir -p "${RUNDIR}"
 	resolve_ssid
+	resolve_password
 	# Apply the configured regulatory domain before reading the phy channel
 	# table: disabled flags (e.g. channel 34 under CN) depend on it.
 	rfkill unblock wifi 2>/dev/null || true
@@ -193,6 +219,8 @@ start() {
 	ip addr flush dev "${IFACE}" 2>/dev/null || true
 	ip link set "${IFACE}" up
 	ip addr add "${ADDR}" dev "${IFACE}"
+	# Give the interface time to reach a usable state before hostapd opens it.
+	sleep "${START_DELAY}"
 
 	cat > "${HOSTAPD_CONF}" <<- EOF
 		interface=${IFACE}
@@ -250,6 +278,8 @@ stop() {
 	if command -v nmcli >/dev/null 2>&1; then
 		nmcli device set "${IFACE}" managed no 2>/dev/null || true
 	fi
+	# Wait for the driver to drop AP mode before a following start().
+	sleep "${STOP_DELAY}"
 }
 
 case "${1:-start}" in

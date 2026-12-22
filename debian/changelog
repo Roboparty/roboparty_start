@@ -1,3 +1,14 @@
+roboparty-start (1.4.6-1) stable; urgency=medium
+
+  * robopi-wifi-ap: read /etc/roboparty/robopi-wifi-ap (written by the
+    roboparty-package AP library) before /etc/default/robopi-wifi-ap, and
+    generate the default password from the SSID when it is set to auto.
+  * robopi-wifi-ap: wait for wlan1 to settle after stop and after link up
+    (WIFI_AP_STOP_DELAY / WIFI_AP_START_DELAY, 1s each) so a restart no longer
+    races the driver and fails with "hostapd failed to start".
+
+ -- RoboParty <2321901849@qq.com>  Thu, 18 Dec 2026 16:20:00 +0800
+
 roboparty-start (1.4.5-1) stable; urgency=medium
 
   * robopi-wifi-ap: apply the regulatory country before querying channels,
