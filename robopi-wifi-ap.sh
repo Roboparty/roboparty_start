@@ -232,6 +232,7 @@ start() {
 		ieee80211d=1
 		auth_algs=1
 		wmm_enabled=1
+		ieee80211n=1
 		wpa=2
 		wpa_passphrase=${PASSWORD}
 		wpa_key_mgmt=WPA-PSK
@@ -256,9 +257,19 @@ start() {
 	EOF
 
 	"${HOSTAPD}" -B -P "${HOSTAPD_PID}" "${HOSTAPD_CONF}"
-	[ -f "${HOSTAPD_PID}" ] || { echo "robopi-wifi-ap: hostapd failed to start; check channel/regdb" >&2; exit 1; }
+	# hostapd -B can return before the daemon has written its pid file on a
+	# slow boot; wait briefly instead of killing a working AP.
+	for _ in $(seq 1 50); do
+		[ -s "${HOSTAPD_PID}" ] && break
+		sleep 0.1
+	done
+	[ -s "${HOSTAPD_PID}" ] || { echo "robopi-wifi-ap: hostapd failed to start; check channel/regdb" >&2; exit 1; }
 	"${DNSMASQ}" --conf-file="${DNSMASQ_CONF}" --pid-file="${DNSMASQ_PID}"
-	[ -f "${DNSMASQ_PID}" ] || { echo "robopi-wifi-ap: dnsmasq failed to start" >&2; exit 1; }
+	for _ in $(seq 1 50); do
+		[ -s "${DNSMASQ_PID}" ] && break
+		sleep 0.1
+	done
+	[ -s "${DNSMASQ_PID}" ] || { echo "robopi-wifi-ap: dnsmasq failed to start" >&2; exit 1; }
 	nat_up
 	echo "robopi-wifi-ap: ${SSID} up on ${IFACE} (${ADDR}, ${HW_MODE} ch${CHANNEL}, uplink ${UPLINK}, nat ${NAT})"
 }
