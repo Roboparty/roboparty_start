@@ -1,6 +1,6 @@
 [Unit]
 Description=RoboPi WiFi AP (hostapd, WPA2)
-After=NetworkManager.service network.target
+Before=NetworkManager.service
 Wants=NetworkManager.service
 
 [Service]

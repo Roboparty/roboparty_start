@@ -1,3 +1,11 @@
+roboparty-start (1.4.8-1) unstable; urgency=medium
+
+  * robopi-wifi-ap: start the hotspot service before NetworkManager so the AP
+    is up before the station autoconnects; wait for wlan1 and bring wlan0 up
+    in the start script so dhd loads its firmware before hostapd starts.
+
+ -- liyihc <liyihc@outlook.com>  Thu, 31 Dec 2026 17:30:00 +0800
+
 roboparty-start (1.4.7-1) unstable; urgency=medium
 
   * robopi-wifi-ap: enable 802.11n in hostapd so Android 14 handhelds can
