@@ -189,13 +189,40 @@ nat_down() {
 		-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
 }
 
+wait_for_interface() {
+	local iface=$1
+	for _ in $(seq 1 100); do
+		iw dev "${iface}" info >/dev/null 2>&1 && return 0
+		sleep 0.2
+	done
+	return 1
+}
+
 start() {
 	mkdir -p "${RUNDIR}"
 	resolve_ssid
 	resolve_password
+	# The service starts before NetworkManager so the hotspot is up before the
+	# station autoconnects. Wait for the interfaces to be registered, then bring
+	# the primary uplink interface up once so dhd loads its firmware before
+	# hostapd opens the AP interface.
+	wait_for_interface "${IFACE}" ||
+		{ echo "robopi-wifi-ap: ${IFACE} not found" >&2; exit 1; }
+	rfkill unblock wifi 2>/dev/null || true
+	if [ "${UPLINK}" != "${IFACE}" ] && iw dev "${UPLINK}" info >/dev/null 2>&1; then
+		local uplink_up=0
+		for _ in $(seq 1 80); do
+			if ip link set "${UPLINK}" up 2>/dev/null; then
+				uplink_up=1
+				break
+			fi
+			sleep 0.25
+		done
+		[ "${uplink_up}" -eq 1 ] ||
+			echo "robopi-wifi-ap: failed to bring up uplink ${UPLINK}" >&2
+	fi
 	# Apply the configured regulatory domain before reading the phy channel
 	# table: disabled flags (e.g. channel 34 under CN) depend on it.
-	rfkill unblock wifi 2>/dev/null || true
 	iw reg set "${COUNTRY}" 2>/dev/null || true
 	resolve_channel
 
